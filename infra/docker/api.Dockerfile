@@ -10,7 +10,7 @@ RUN npm ci --workspace=apps/api --workspace=packages/shared
 COPY packages/shared ./packages/shared
 COPY apps/api ./apps/api
 
-RUN npm run build --workspace=apps/api
+RUN npm run build --workspace=packages/shared && npm run build --workspace=apps/api
 
 FROM node:20-alpine AS runner
 WORKDIR /app

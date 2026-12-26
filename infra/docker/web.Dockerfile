@@ -10,7 +10,7 @@ RUN npm ci --workspace=apps/web --workspace=packages/shared
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
 
-RUN npm run build --workspace=apps/web
+RUN npm run build --workspace=packages/shared && npm run build --workspace=apps/web
 
 FROM node:20-alpine AS runner
 WORKDIR /app
@@ -18,6 +18,7 @@ ENV NODE_ENV=production
 
 RUN addgroup -S agentsphere && adduser -S nextjs -G agentsphere
 
+COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/shared ./packages/shared
 COPY --from=builder /app/apps/web/.next ./apps/web/.next

@@ -91,8 +91,8 @@ export function createAuthRouter(db: DbExecutor): Router {
 
         await tx.query(
           `INSERT INTO audit_logs (tenant_id, actor_user_id, action, resource_type, resource_id, request_id)
-           VALUES ($1, $2, 'auth.signup', 'user', $2, $3)`,
-          [tenant.id, user.id, req.requestId]
+           VALUES ($1, $2, 'auth.signup', 'user', $3, $4)`,
+          [tenant.id, user.id, user.id, req.requestId]
         );
 
         return { tenant, user };
@@ -228,8 +228,8 @@ export function createAuthRouter(db: DbExecutor): Router {
     try {
       await db.query(
         `INSERT INTO audit_logs (tenant_id, actor_user_id, action, resource_type, resource_id, request_id)
-         VALUES ($1, $2, 'auth.logout', 'user', $2, $3)`,
-        [req.auth!.tenantId, req.auth!.userId, req.requestId]
+         VALUES ($1, $2, 'auth.logout', 'user', $3, $4)`,
+        [req.auth!.tenantId, req.auth!.userId, req.auth!.userId, req.requestId]
       );
       sendSuccess(res, { loggedOut: true });
     } catch (err) {

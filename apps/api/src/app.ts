@@ -4,6 +4,10 @@ import { APP_NAME } from "@agentsphere/shared";
 import type { DbExecutor } from "./db/pool";
 import { AppError, errorHandler } from "./lib/errors";
 import { sendSuccess } from "./lib/response";
+import {
+  metricsMiddleware,
+  renderPrometheusMetrics,
+} from "./middleware/metrics";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { createAgentsRouter } from "./routes/agents";
 import { createApiKeysRouter } from "./routes/api-keys";
@@ -29,6 +33,7 @@ export function createApp(db: DbExecutor) {
   );
   app.use(express.json({ limit: "2mb" }));
   app.use(requestIdMiddleware);
+  app.use(metricsMiddleware);
 
   app.get("/health", (_req, res) => {
     sendSuccess(res, {
@@ -54,6 +59,11 @@ export function createApp(db: DbExecutor) {
     } catch (err) {
       next(err);
     }
+  });
+
+  app.get("/metrics", (_req, res) => {
+    res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    res.status(200).send(renderPrometheusMetrics());
   });
 
   const v1 = express.Router();

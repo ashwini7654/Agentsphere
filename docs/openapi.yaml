@@ -1,12 +1,216 @@
 openapi: 3.1.0
 info:
-  title: AgentSphere API
-  version: 0.1.0
-  description: Placeholder OpenAPI specification for AgentSphere services.
+  title: AgentSphere Control Plane & AI Engine API
+  version: 1.0.0
+  description: Multi-tenant AI agent orchestration, governance, and observability API.
+servers:
+  - url: http://localhost:4000
+    description: Express Control Plane API
+  - url: http://localhost:8000
+    description: FastAPI AI Engine
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+  schemas:
+    EnvelopeError:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+        requestId: { type: string }
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
 paths:
   /health:
     get:
-      summary: Service health check
+      summary: Liveness check
+      security: []
       responses:
-        "200":
-          description: Service is healthy
+        "200": { description: Service is alive }
+  /ready:
+    get:
+      summary: Readiness check (PostgreSQL)
+      security: []
+      responses:
+        "200": { description: Database ready }
+        "503": { description: Database unavailable }
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      security: []
+      responses:
+        "200": { description: Prometheus text format metrics }
+  /api/v1/auth/signup:
+    post:
+      summary: Register organization, user, and primary membership
+      security: []
+      responses:
+        "201": { description: Created session with access and refresh tokens }
+        "400": { description: Validation error }
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate user and return JWT tokens
+      security: []
+      responses:
+        "200": { description: Authenticated session }
+        "401": { description: Invalid credentials }
+  /api/v1/auth/refresh:
+    post:
+      summary: Refresh access token
+      security: []
+      responses:
+        "200": { description: New access token }
+  /api/v1/auth/logout:
+    post:
+      summary: Log out and record audit event
+      responses:
+        "200": { description: Logged out }
+  /api/v1/auth/me:
+    get:
+      summary: Get current user profile and tenant role
+      responses:
+        "200": { description: Current user context }
+  /api/v1/api-keys:
+    get:
+      summary: List scoped API keys for tenant
+      responses:
+        "200": { description: Paginated API keys }
+    post:
+      summary: Create scoped API key
+      responses:
+        "201": { description: Created API key (raw key shown once) }
+  /api/v1/tenants:
+    get:
+      summary: List tenants for authenticated user
+      responses:
+        "200": { description: Tenant list }
+  /api/v1/agents:
+    get:
+      summary: List tenant-scoped agents
+      responses:
+        "200": { description: Agent list }
+    post:
+      summary: Create agent with prompt-injection guardrails
+      responses:
+        "201": { description: Agent created }
+  /api/v1/prompts:
+    get:
+      summary: List prompt versions
+      responses:
+        "200": { description: Prompt version history }
+    post:
+      summary: Create prompt version
+      responses:
+        "201": { description: Prompt version created }
+  /api/v1/prompts/{id}/promote:
+    post:
+      summary: Promote prompt version to production
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Promoted to production }
+  /api/v1/tools:
+    get:
+      summary: List registered tools and masked secret status
+      responses:
+        "200": { description: Tool list }
+    post:
+      summary: Register tool definition
+      responses:
+        "201": { description: Tool created }
+  /api/v1/tools/{id}/secret:
+    patch:
+      summary: Store AES-256-GCM encrypted tool secret
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Masked secret confirmation }
+  /api/v1/knowledge:
+    get:
+      summary: List knowledge documents
+      responses:
+        "200": { description: Document list }
+    post:
+      summary: Register and ingest knowledge document
+      responses:
+        "201": { description: Document registered }
+  /api/v1/knowledge/{id}/reindex:
+    post:
+      summary: Idempotent re-index via AI Engine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Re-index triggered }
+  /api/v1/executions:
+    get:
+      summary: List execution traces
+      responses:
+        "200": { description: Execution list }
+    post:
+      summary: Start bounded orchestrated execution
+      responses:
+        "201": { description: Execution started or completed }
+        "403": { description: Tool not allowed }
+        "429": { description: Quota exceeded }
+  /api/v1/executions/{id}/cancel:
+    post:
+      summary: Cancel running or paused execution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Execution cancelled }
+  /api/v1/approvals:
+    get:
+      summary: List HITL approval requests
+      responses:
+        "200": { description: Approval queue }
+  /api/v1/approvals/{id}/decision:
+    post:
+      summary: Approve or reject paused execution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Decision recorded }
+  /api/v1/usage/summary:
+    get:
+      summary: Tenant token and execution usage summary
+      responses:
+        "200": { description: Usage summary }
+  /gateway/chat/stream:
+    post:
+      summary: AI Engine SSE token streaming endpoint (port 8000)
+      security: []
+      responses:
+        "200": { description: text/event-stream token deltas }
+  /gateway/providers/status:
+    get:
+      summary: AI Engine provider health & configuration status (port 8000)
+      security: []
+      responses:
+        "200": { description: Provider status list }

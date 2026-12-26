@@ -1,0 +1,84 @@
+{
+  "info": {
+    "name": "AgentSphere API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Multi-tenant AI Agent Control Plane API collection"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "aiEngineUrl", "value": "http://localhost:8000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "tenantId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth - Signup",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/auth/signup",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Alex Morgan\",\n  \"organizationName\": \"Acme AI\",\n  \"email\": \"alex@acme.ai\",\n  \"password\": \"Password123\",\n  \"role\": \"org_owner\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"alex@acme.ai\",\n  \"password\": \"Password123\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Agents - List",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "x-tenant-id", "value": "{{tenantId}}" }
+        ],
+        "url": "{{baseUrl}}/api/v1/agents"
+      }
+    },
+    {
+      "name": "Executions - Start",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "x-tenant-id", "value": "{{tenantId}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "url": "{{baseUrl}}/api/v1/executions",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"agentId\": \"00000000-0000-0000-0000-000000000000\",\n  \"input\": \"Triage incoming enterprise support ticket.\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Approvals - List Pending",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+          { "key": "x-tenant-id", "value": "{{tenantId}}" }
+        ],
+        "url": "{{baseUrl}}/api/v1/approvals?status=pending"
+      }
+    },
+    {
+      "name": "AI Engine - Provider Status",
+      "request": {
+        "method": "GET",
+        "url": "{{aiEngineUrl}}/gateway/providers/status"
+      }
+    }
+  ]
+}

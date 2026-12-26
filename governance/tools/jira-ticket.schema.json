@@ -1,0 +1,16 @@
+{
+  "name": "jira_ticket",
+  "version": "1.0.0",
+  "description": "Create or update a Jira support issue within the tenant workspace.",
+  "requiresApproval": false,
+  "parameters": {
+    "type": "object",
+    "required": ["project", "summary", "priority"],
+    "additionalProperties": false,
+    "properties": {
+      "project": { "type": "string", "minLength": 2 },
+      "summary": { "type": "string", "minLength": 5 },
+      "priority": { "type": "string", "enum": ["low", "medium", "high", "critical"] }
+    }
+  }
+}

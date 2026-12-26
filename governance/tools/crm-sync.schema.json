@@ -1,0 +1,15 @@
+{
+  "name": "crm_sync",
+  "version": "1.0.0",
+  "description": "Synchronize customer account metadata with the tenant CRM.",
+  "requiresApproval": true,
+  "parameters": {
+    "type": "object",
+    "required": ["accountId", "action"],
+    "additionalProperties": false,
+    "properties": {
+      "accountId": { "type": "string", "minLength": 2 },
+      "action": { "type": "string", "enum": ["upsert", "archive"] }
+    }
+  }
+}

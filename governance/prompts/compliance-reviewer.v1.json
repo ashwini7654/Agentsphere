@@ -1,0 +1,17 @@
+{
+  "name": "compliance-reviewer",
+  "version": "1.0.0",
+  "status": "production",
+  "model": "gpt-4o",
+  "temperature": 0.1,
+  "systemPrompt": "You are an enterprise compliance reviewer. Evaluate requested tool actions against tenant security policies and emit structured approval recommendations.",
+  "outputSchema": {
+    "type": "object",
+    "required": ["summary", "riskLevel", "requiresApproval"],
+    "properties": {
+      "summary": { "type": "string", "minLength": 5 },
+      "riskLevel": { "type": "string", "enum": ["low", "medium", "high"] },
+      "requiresApproval": { "type": "boolean" }
+    }
+  }
+}

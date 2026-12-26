@@ -9,6 +9,7 @@ import { createAgentsRouter } from "./routes/agents";
 import { createApiKeysRouter } from "./routes/api-keys";
 import { createApprovalsRouter } from "./routes/approvals";
 import { createAuthRouter } from "./routes/auth";
+import { createDashboardRouter } from "./routes/dashboard";
 import { createExecutionsRouter } from "./routes/executions";
 import { createKnowledgeRouter } from "./routes/knowledge";
 import { createPromptsRouter } from "./routes/prompts";
@@ -58,6 +59,7 @@ export function createApp(db: DbExecutor) {
   const v1 = express.Router();
   v1.use("/auth", createAuthRouter(db));
   v1.use("/api-keys", createApiKeysRouter(db));
+  v1.use("/dashboard", createDashboardRouter(db));
   v1.use("/tenants", createTenantsRouter(db));
   v1.use("/agents", createAgentsRouter(db));
   v1.use("/prompts", createPromptsRouter(db));

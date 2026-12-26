@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Activity, Clock, Coins } from "lucide-react";
+import { Activity, Clock, Coins, XCircle } from "lucide-react";
 import type { ExecutionTrace } from "@agentsphere/shared";
-import { useExecutions } from "@/hooks/use-api";
+import { useCancelExecution, useExecutions } from "@/hooks/use-api";
 import {
   EmptyState,
   ErrorState,
@@ -13,6 +13,7 @@ import {
 
 export default function ExecutionsPage() {
   const executionsQuery = useExecutions();
+  const cancelMutation = useCancelExecution();
   const [selected, setSelected] = useState<ExecutionTrace | null>(null);
 
   const traces = executionsQuery.data ?? [];
@@ -94,7 +95,22 @@ export default function ExecutionsPage() {
                       {activeTrace.steps.length} steps
                     </p>
                   </div>
-                  <StatusBadge status={activeTrace.status} />
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={activeTrace.status} />
+                    {["running", "waiting_approval", "awaiting_approval"].includes(
+                      activeTrace.status
+                    ) ? (
+                      <button
+                        type="button"
+                        disabled={cancelMutation.isPending}
+                        onClick={() => cancelMutation.mutate(activeTrace.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        Cancel
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <ol className="mt-5 space-y-4">
@@ -115,13 +131,13 @@ export default function ExecutionsPage() {
                         </p>
                       ) : null}
                       <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
-                        <div className="rounded-lg bg-white p-2.5 border border-slate-200">
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5">
                           <span className="font-semibold text-slate-500">
                             Input:
                           </span>
                           <p className="mt-1 text-slate-800">{step.input}</p>
                         </div>
-                        <div className="rounded-lg bg-white p-2.5 border border-slate-200">
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5">
                           <span className="font-semibold text-slate-500">
                             Output:
                           </span>

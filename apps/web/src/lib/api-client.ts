@@ -76,16 +76,21 @@ async function request<T>(
     try {
       const payload = (await response.json()) as {
         message?: string;
-        error?: string;
+        error?: string | { code?: string; message?: string };
         code?: string;
       };
-      if (typeof payload.message === "string" && payload.message.trim()) {
-        safeMessage = payload.message;
-      } else if (typeof payload.error === "string" && payload.error.trim()) {
-        safeMessage = payload.error;
-      }
-      if (typeof payload.code === "string") {
-        code = payload.code;
+      if (typeof payload.error === "object" && payload.error !== null) {
+        if (payload.error.message) safeMessage = payload.error.message;
+        if (payload.error.code) code = payload.error.code;
+      } else {
+        if (typeof payload.message === "string" && payload.message.trim()) {
+          safeMessage = payload.message;
+        } else if (typeof payload.error === "string" && payload.error.trim()) {
+          safeMessage = payload.error;
+        }
+        if (typeof payload.code === "string") {
+          code = payload.code;
+        }
       }
     } catch {
       // Ignore unparseable error bodies and keep sanitized message
@@ -97,37 +102,72 @@ async function request<T>(
     return undefined as T;
   }
 
-  return (await response.json()) as T;
+  const json = (await response.json()) as { data?: T } | T;
+  if (json && typeof json === "object" && "data" in json && json.data !== undefined) {
+    return json.data;
+  }
+  return json as T;
 }
 
 export const apiClient = {
   auth: {
-    login: (values: LoginFormValues) =>
-      request<AuthSession>("/api/auth/login", {
+    login: async (values: LoginFormValues): Promise<AuthSession> => {
+      const raw = await request<{
+        accessToken: string;
+        user: AuthSession["user"];
+        tenants: AuthSession["tenants"];
+      }>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify(values),
-      }),
-    signup: (values: SignupFormValues) =>
-      request<AuthSession>("/api/auth/signup", {
+      });
+      return { token: raw.accessToken, user: raw.user, tenants: raw.tenants };
+    },
+    signup: async (values: SignupFormValues): Promise<AuthSession> => {
+      const raw = await request<{
+        accessToken: string;
+        user: AuthSession["user"];
+        tenants: AuthSession["tenants"];
+      }>("/api/v1/auth/signup", {
         method: "POST",
         body: JSON.stringify(values),
-      }),
+      });
+      return { token: raw.accessToken, user: raw.user, tenants: raw.tenants };
+    },
   },
   dashboard: {
     getKpis: (token?: string | null, tenantId?: string | null) =>
-      request<DashboardKPI>("/api/dashboard/kpis", { token, tenantId }),
+      request<DashboardKPI>("/api/v1/dashboard/kpis", { token, tenantId }),
     getUsageSeries: (token?: string | null, tenantId?: string | null) =>
-      request<UsagePoint[]>("/api/dashboard/usage", { token, tenantId }),
+      request<UsagePoint[]>("/api/v1/dashboard/usage", { token, tenantId }),
   },
   agents: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<AgentConfig[]>("/api/agents", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/agents",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        description: String(r.description ?? ""),
+        systemPrompt: String(r.system_prompt ?? r.systemPrompt ?? ""),
+        model: String(r.model ?? "gpt-4o"),
+        temperature: Number(r.temperature ?? 0.3),
+        maxSteps: Number(r.max_steps ?? r.maxSteps ?? 10),
+        tools: Array.isArray(r.tools) ? (r.tools as string[]) : [],
+        knowledgeSources: Array.isArray(r.knowledgeSources)
+          ? (r.knowledgeSources as string[])
+          : [],
+        status: (r.status as AgentConfig["status"]) ?? "draft",
+        updatedAt: String(r.updated_at ?? r.updatedAt ?? ""),
+      }));
+    },
     create: (
       values: AgentBuilderValues,
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<AgentConfig>("/api/agents", {
+      request<AgentConfig>("/api/v1/agents", {
         method: "POST",
         body: JSON.stringify(values),
         token,
@@ -135,14 +175,28 @@ export const apiClient = {
       }),
   },
   prompts: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<PromptVersion[]>("/api/prompts", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/prompts",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        promptId: String(r.id),
+        name: String(r.name),
+        version: String(r.version),
+        content: String(r.content),
+        isProduction: Boolean(r.is_production ?? r.isProduction),
+        author: String(r.author ?? "System"),
+        createdAt: String(r.created_at ?? r.createdAt ?? ""),
+      })) satisfies PromptVersion[];
+    },
     promote: (
       versionId: string,
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<PromptVersion>(`/api/prompts/${versionId}/promote`, {
+      request<PromptVersion>(`/api/v1/prompts/${versionId}/promote`, {
         method: "POST",
         token,
         tenantId,
@@ -150,13 +204,13 @@ export const apiClient = {
   },
   workflows: {
     list: (token?: string | null, tenantId?: string | null) =>
-      request<WorkflowDefinition[]>("/api/workflows", { token, tenantId }),
+      request<WorkflowDefinition[]>("/api/v1/workflows", { token, tenantId }),
     save: (
       workflow: WorkflowDefinition,
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<WorkflowDefinition>("/api/workflows", {
+      request<WorkflowDefinition>("/api/v1/workflows", {
         method: "POST",
         body: JSON.stringify(workflow),
         token,
@@ -164,25 +218,55 @@ export const apiClient = {
       }),
   },
   knowledge: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<KnowledgeDocument[]>("/api/knowledge", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/knowledge",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        filename: String(r.filename),
+        sizeBytes: Number(r.size_bytes ?? r.sizeBytes ?? 0),
+        status: (r.status as KnowledgeDocument["status"]) ?? "processing",
+        chunkCount: Number(r.chunk_count ?? r.chunkCount ?? 0),
+        updatedAt: String(r.updated_at ?? r.updatedAt ?? ""),
+        sampleChunks: Array.isArray(r.sampleChunks)
+          ? (r.sampleChunks as string[])
+          : [],
+      }));
+    },
     reindex: (docId: string, token?: string | null, tenantId?: string | null) =>
-      request<KnowledgeDocument>(`/api/knowledge/${docId}/reindex`, {
+      request<KnowledgeDocument>(`/api/v1/knowledge/${docId}/reindex`, {
         method: "POST",
         token,
         tenantId,
       }),
   },
   tools: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<ToolDefinition[]>("/api/tools", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/tools",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        name: String(r.name),
+        description: String(r.description ?? ""),
+        schema: (r.schema as Record<string, unknown>) ?? {},
+        enabledForTenant: Boolean(
+          r.enabled_for_tenant ?? r.enabledForTenant ?? false
+        ),
+        hasSecret: Boolean(r.has_secret ?? r.hasSecret ?? false),
+        maskedSecret: String(r.masked_secret ?? r.maskedSecret ?? ""),
+      })) satisfies ToolDefinition[];
+    },
     toggleTenant: (
       toolId: string,
       enabled: boolean,
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<ToolDefinition>(`/api/tools/${toolId}/toggle`, {
+      request<ToolDefinition>(`/api/v1/tools/${toolId}/toggle`, {
         method: "PATCH",
         body: JSON.stringify({ enabledForTenant: enabled }),
         token,
@@ -194,7 +278,7 @@ export const apiClient = {
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<ToolDefinition>(`/api/tools/${toolId}/secret`, {
+      request<ToolDefinition>(`/api/v1/tools/${toolId}/secret`, {
         method: "PATCH",
         body: JSON.stringify({ secretValue }),
         token,
@@ -202,12 +286,54 @@ export const apiClient = {
       }),
   },
   executions: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<ExecutionTrace[]>("/api/executions", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/executions",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        agentName: String(r.agent_name ?? r.agentName ?? "Agent"),
+        status: (r.status as ExecutionTrace["status"]) ?? "running",
+        totalLatencyMs: Number(r.total_latency_ms ?? r.totalLatencyMs ?? 0),
+        totalTokens: Number(r.total_tokens ?? r.totalTokens ?? 0),
+        totalCostUsd: Number(r.total_cost_usd ?? r.totalCostUsd ?? 0),
+        startedAt: String(r.started_at ?? r.startedAt ?? ""),
+        steps: Array.isArray(r.steps) ? (r.steps as ExecutionTrace["steps"]) : [],
+      }));
+    },
+    cancel: (
+      executionId: string,
+      token?: string | null,
+      tenantId?: string | null
+    ) =>
+      request<{ id: string; status: string }>(
+        `/api/v1/executions/${executionId}/cancel`,
+        {
+          method: "POST",
+          token,
+          tenantId,
+        }
+      ),
   },
   approvals: {
-    list: (token?: string | null, tenantId?: string | null) =>
-      request<ApprovalRequest[]>("/api/approvals", { token, tenantId }),
+    list: async (token?: string | null, tenantId?: string | null) => {
+      const rows = await request<Array<Record<string, unknown>>>(
+        "/api/v1/approvals",
+        { token, tenantId }
+      );
+      return rows.map((r) => ({
+        id: String(r.id),
+        executionId: String(r.execution_id ?? r.executionId ?? ""),
+        agentName: String(r.agent_name ?? r.agentName ?? "Agent"),
+        actionSummary: String(r.action_summary ?? r.actionSummary ?? ""),
+        requestedBy: String(r.requested_by ?? r.requestedBy ?? "Operator"),
+        riskLevel: (r.risk_level as ApprovalRequest["riskLevel"]) ?? "medium",
+        status: (r.status as ApprovalRequest["status"]) ?? "pending",
+        createdAt: String(r.created_at ?? r.createdAt ?? ""),
+        reason: r.reason ? String(r.reason) : undefined,
+      }));
+    },
     decide: (
       approvalId: string,
       decision: "approved" | "rejected",
@@ -215,7 +341,7 @@ export const apiClient = {
       token?: string | null,
       tenantId?: string | null
     ) =>
-      request<ApprovalRequest>(`/api/approvals/${approvalId}/decision`, {
+      request<ApprovalRequest>(`/api/v1/approvals/${approvalId}/decision`, {
         method: "POST",
         body: JSON.stringify({ decision, reason }),
         token,
@@ -223,7 +349,29 @@ export const apiClient = {
       }),
   },
   usage: {
-    getSummary: (token?: string | null, tenantId?: string | null) =>
-      request<UsageSummary>("/api/usage/summary", { token, tenantId }),
+    getSummary: async (token?: string | null, tenantId?: string | null) => {
+      const r = await request<Record<string, unknown> | null>(
+        "/api/v1/usage/summary",
+        { token, tenantId }
+      );
+      if (!r) {
+        return {
+          planName: "Starter",
+          monthlyTokenQuota: 5000000,
+          tokensUsed: 0,
+          monthlyExecutionQuota: 25000,
+          executionsUsed: 0,
+          estimatedSpendUsd: 0,
+        } satisfies UsageSummary;
+      }
+      return {
+        planName: (r.plan_name as UsageSummary["planName"]) ?? "Starter",
+        monthlyTokenQuota: Number(r.monthly_token_quota ?? 5000000),
+        tokensUsed: Number(r.tokens_used ?? 0),
+        monthlyExecutionQuota: Number(r.monthly_execution_quota ?? 25000),
+        executionsUsed: Number(r.executions_used ?? 0),
+        estimatedSpendUsd: Number(r.estimated_spend_usd ?? 0),
+      };
+    },
   },
 };

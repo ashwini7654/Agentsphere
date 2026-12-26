@@ -184,6 +184,18 @@ export function useExecutions() {
   });
 }
 
+export function useCancelExecution() {
+  const { session, activeTenant } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (executionId: string) =>
+      apiClient.executions.cancel(executionId, session?.token, activeTenant?.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["executions"] });
+    },
+  });
+}
+
 export function useApprovals() {
   const { session, activeTenant } = useAuth();
   return useQuery({
@@ -214,6 +226,7 @@ export function useDecideApproval() {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      void queryClient.invalidateQueries({ queryKey: ["executions"] });
     },
   });
 }

@@ -5,6 +5,7 @@ import { AppError } from "../lib/errors";
 import { parsePagination, sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
 import { createAuthMiddleware, requireRole } from "../middleware/auth";
+import { resumeExecutionAfterApproval } from "../orchestration/engine";
 
 const decisionSchema = z.object({
   decision: z.enum(["approved", "rejected"]),
@@ -50,69 +51,13 @@ export function createApprovalsRouter(db: DbExecutor): Router {
           );
         }
 
-        const updated = await db.withTransaction(async (tx) => {
-          const approvalRes = await tx.query<{
-            id: string;
-            execution_id: string;
-            status: string;
-          }>(
-            `SELECT id, execution_id, status
-             FROM approval_events
-             WHERE id = $1 AND tenant_id = $2`,
-            [req.params.id, req.auth!.tenantId]
-          );
-
-          if (approvalRes.rows.length === 0) {
-            throw new AppError(
-              404,
-              "APPROVAL_NOT_FOUND",
-              "Approval request not found."
-            );
-          }
-
-          if (approvalRes.rows[0].status !== "pending") {
-            throw new AppError(
-              409,
-              "ALREADY_DECIDED",
-              "Approval request has already been resolved."
-            );
-          }
-
-          const decided = await tx.query(
-            `UPDATE approval_events
-             SET status = $3, reason = $4, reviewed_by = $5, decided_at = NOW()
-             WHERE id = $1 AND tenant_id = $2
-             RETURNING id, execution_id, status, reason, decided_at`,
-            [
-              req.params.id,
-              req.auth!.tenantId,
-              body.decision,
-              body.reason ?? null,
-              req.auth!.userId,
-            ]
-          );
-
-          const nextExecStatus =
-            body.decision === "approved" ? "completed" : "failed";
-          await tx.query(
-            `UPDATE executions SET status = $3, completed_at = NOW()
-             WHERE id = $1 AND tenant_id = $2`,
-            [approvalRes.rows[0].execution_id, req.auth!.tenantId, nextExecStatus]
-          );
-
-          await tx.query(
-            `INSERT INTO audit_logs (tenant_id, actor_user_id, action, resource_type, resource_id, metadata, request_id)
-             VALUES ($1, $2, 'approval.decision', 'approval_event', $3, $4::jsonb, $5)`,
-            [
-              req.auth!.tenantId,
-              req.auth!.userId,
-              req.params.id,
-              JSON.stringify({ decision: body.decision }),
-              req.requestId,
-            ]
-          );
-
-          return decided.rows[0];
+        const updated = await resumeExecutionAfterApproval(db, {
+          tenantId: req.auth!.tenantId,
+          approvalId: String(req.params.id),
+          reviewerId: req.auth!.userId,
+          decision: body.decision,
+          reason: body.reason,
+          requestId: req.requestId,
         });
 
         sendSuccess(res, updated);

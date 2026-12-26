@@ -1,0 +1,78 @@
+import cors from "cors";
+import express from "express";
+import { APP_NAME } from "@agentsphere/shared";
+import type { DbExecutor } from "./db/pool";
+import { AppError, errorHandler } from "./lib/errors";
+import { sendSuccess } from "./lib/response";
+import { requestIdMiddleware } from "./middleware/request-id";
+import { createAgentsRouter } from "./routes/agents";
+import { createApprovalsRouter } from "./routes/approvals";
+import { createAuthRouter } from "./routes/auth";
+import { createExecutionsRouter } from "./routes/executions";
+import { createKnowledgeRouter } from "./routes/knowledge";
+import { createPromptsRouter } from "./routes/prompts";
+import { createTenantsRouter } from "./routes/tenants";
+import { createToolsRouter } from "./routes/tools";
+import { createUsageRouter } from "./routes/usage";
+import { createWorkflowsRouter } from "./routes/workflows";
+
+export function createApp(db: DbExecutor) {
+  const app = express();
+
+  app.use(
+    cors({
+      origin: process.env.CORS_ORIGIN || "http://localhost:3000",
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: "2mb" }));
+  app.use(requestIdMiddleware);
+
+  app.get("/health", (_req, res) => {
+    sendSuccess(res, {
+      service: `${APP_NAME}-api`,
+      status: "ok",
+    });
+  });
+
+  app.get("/ready", async (_req, res, next) => {
+    try {
+      const ok = await db.healthCheck();
+      if (!ok) {
+        throw new AppError(
+          503,
+          "DATABASE_UNAVAILABLE",
+          "Database connection check failed."
+        );
+      }
+      sendSuccess(res, {
+        service: `${APP_NAME}-api`,
+        database: "ready",
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  const v1 = express.Router();
+  v1.use("/auth", createAuthRouter(db));
+  v1.use("/tenants", createTenantsRouter(db));
+  v1.use("/agents", createAgentsRouter(db));
+  v1.use("/prompts", createPromptsRouter(db));
+  v1.use("/tools", createToolsRouter(db));
+  v1.use("/knowledge", createKnowledgeRouter(db));
+  v1.use("/workflows", createWorkflowsRouter(db));
+  v1.use("/executions", createExecutionsRouter(db));
+  v1.use("/approvals", createApprovalsRouter(db));
+  v1.use("/usage", createUsageRouter(db));
+
+  app.use("/api/v1", v1);
+
+  app.use((_req, _res, next) => {
+    next(new AppError(404, "NOT_FOUND", "Endpoint not found."));
+  });
+
+  app.use(errorHandler);
+
+  return app;
+}

@@ -1,20 +1,22 @@
-import cors from "cors";
-import express from "express";
 import { APP_NAME, DEFAULT_API_PORT } from "@agentsphere/shared";
+import { createApp } from "./app";
+import { createPgExecutor } from "./db/pool";
 
-const app = express();
 const port = Number(process.env.API_PORT) || DEFAULT_API_PORT;
+const db = createPgExecutor();
+const app = createApp(db);
 
-app.use(cors());
-app.use(express.json());
-
-app.get("/health", (_req, res) => {
-  res.json({
-    service: `${APP_NAME}-api`,
-    status: "ok",
-  });
-});
-
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`${APP_NAME} API listening on port ${port}`);
 });
+
+async function shutdown(signal: string) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  server.close(async () => {
+    await db.close();
+    process.exit(0);
+  });
+}
+
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));

@@ -6,6 +6,7 @@ import { AppError, errorHandler } from "./lib/errors";
 import { sendSuccess } from "./lib/response";
 import { requestIdMiddleware } from "./middleware/request-id";
 import { createAgentsRouter } from "./routes/agents";
+import { createApiKeysRouter } from "./routes/api-keys";
 import { createApprovalsRouter } from "./routes/approvals";
 import { createAuthRouter } from "./routes/auth";
 import { createExecutionsRouter } from "./routes/executions";
@@ -56,6 +57,7 @@ export function createApp(db: DbExecutor) {
 
   const v1 = express.Router();
   v1.use("/auth", createAuthRouter(db));
+  v1.use("/api-keys", createApiKeysRouter(db));
   v1.use("/tenants", createTenantsRouter(db));
   v1.use("/agents", createAgentsRouter(db));
   v1.use("/prompts", createPromptsRouter(db));

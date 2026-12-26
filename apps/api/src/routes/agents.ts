@@ -2,9 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import type { DbExecutor } from "../db/pool";
 import { AppError } from "../lib/errors";
+import { promptGuardMiddleware } from "../lib/guardrails";
 import { parsePagination, sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
-import { createAuthMiddleware, requireRole } from "../middleware/auth";
+import { createAuthMiddleware, requireRole, requireScope } from "../middleware/auth";
 
 const createAgentSchema = z.object({
   name: z.string().trim().min(2),
@@ -24,7 +25,7 @@ export function createAgentsRouter(db: DbExecutor): Router {
 
   router.use(requireAuth);
 
-  router.get("/", async (req, res, next) => {
+  router.get("/", requireScope("agents:read", "agents:write"), async (req, res, next) => {
     try {
       const { page, limit, offset } = parsePagination(req);
       const status = typeof req.query.status === "string" ? req.query.status : null;
@@ -44,7 +45,7 @@ export function createAgentsRouter(db: DbExecutor): Router {
     }
   });
 
-  router.get("/:id", async (req, res, next) => {
+  router.get("/:id", requireScope("agents:read", "agents:write"), async (req, res, next) => {
     try {
       const result = await db.query(
         `SELECT id, tenant_id, name, description, system_prompt, model, temperature, max_steps, status, updated_at
@@ -64,6 +65,8 @@ export function createAgentsRouter(db: DbExecutor): Router {
   router.post(
     "/",
     requireRole("org_owner", "ai_builder", "platform_admin"),
+    requireScope("agents:write"),
+    promptGuardMiddleware(["systemPrompt"]),
     async (req, res, next) => {
       try {
         const body = validateBody(createAgentSchema, req.body);
@@ -110,6 +113,8 @@ export function createAgentsRouter(db: DbExecutor): Router {
   router.patch(
     "/:id",
     requireRole("org_owner", "ai_builder", "platform_admin"),
+    requireScope("agents:write"),
+    promptGuardMiddleware(["systemPrompt"]),
     async (req, res, next) => {
       try {
         const body = validateBody(updateAgentSchema, req.body);
@@ -150,6 +155,7 @@ export function createAgentsRouter(db: DbExecutor): Router {
   router.delete(
     "/:id",
     requireRole("org_owner", "platform_admin"),
+    requireScope("agents:write"),
     async (req, res, next) => {
       try {
         const result = await db.query(

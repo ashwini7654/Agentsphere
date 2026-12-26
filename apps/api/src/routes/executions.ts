@@ -2,13 +2,16 @@ import { Router } from "express";
 import { z } from "zod";
 import type { DbExecutor } from "../db/pool";
 import { AppError } from "../lib/errors";
+import { promptGuardMiddleware, redactSensitiveData } from "../lib/guardrails";
 import { parsePagination, sendSuccess } from "../lib/response";
+import { verifyToolAllowed } from "../lib/tool-guard";
 import { validateBody } from "../lib/validate";
-import { createAuthMiddleware, requireRole } from "../middleware/auth";
+import { createAuthMiddleware, requireRole, requireScope } from "../middleware/auth";
 
 const startExecutionSchema = z.object({
   agentId: z.string().uuid(),
   workflowId: z.string().uuid().optional(),
+  toolId: z.string().uuid().optional(),
   input: z.string().trim().min(1),
 });
 
@@ -71,9 +74,12 @@ export function createExecutionsRouter(db: DbExecutor): Router {
   router.post(
     "/",
     requireRole("org_owner", "ai_builder", "workflow_operator", "platform_admin"),
+    requireScope("executions:run"),
+    promptGuardMiddleware(["input"]),
     async (req, res, next) => {
       try {
         const body = validateBody(startExecutionSchema, req.body);
+        const safeInput = redactSensitiveData(body.input);
 
         const created = await db.withTransaction(async (tx) => {
           const agentRes = await tx.query<{ id: string }>(
@@ -82,6 +88,15 @@ export function createExecutionsRouter(db: DbExecutor): Router {
           );
           if (agentRes.rows.length === 0) {
             throw new AppError(404, "AGENT_NOT_FOUND", "Agent not found.");
+          }
+
+          if (body.toolId) {
+            await verifyToolAllowed(
+              tx,
+              req.auth!.tenantId,
+              body.agentId,
+              body.toolId
+            );
           }
 
           const quotaRes = await tx.query<{
@@ -117,7 +132,7 @@ export function createExecutionsRouter(db: DbExecutor): Router {
           await tx.query(
             `INSERT INTO execution_steps (tenant_id, execution_id, step_order, step_name, step_type, input_payload, status)
              VALUES ($1, $2, 1, 'Initialize Agent', 'LLM', $3, 'success')`,
-            [req.auth!.tenantId, execRes.rows[0].id, body.input]
+            [req.auth!.tenantId, execRes.rows[0].id, safeInput]
           );
 
           return execRes.rows[0];

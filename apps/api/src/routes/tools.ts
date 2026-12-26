@@ -1,7 +1,7 @@
-import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import type { DbExecutor } from "../db/pool";
+import { encryptSecret, maskSecret } from "../lib/crypto";
 import { AppError } from "../lib/errors";
 import { parsePagination, sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
@@ -108,14 +108,8 @@ export function createToolsRouter(db: DbExecutor): Router {
     async (req, res, next) => {
       try {
         const body = validateBody(secretSchema, req.body);
-        const masked =
-          body.secretValue.length > 6
-            ? `${body.secretValue.slice(0, 3)}••••${body.secretValue.slice(-3)}`
-            : "••••••";
-        const ciphertext = crypto
-          .createHash("sha256")
-          .update(body.secretValue)
-          .digest("hex");
+        const masked = maskSecret(body.secretValue);
+        const ciphertext = encryptSecret(body.secretValue);
 
         const updated = await db.withTransaction(async (tx) => {
           const toolRes = await tx.query<{ id: string; name: string }>(

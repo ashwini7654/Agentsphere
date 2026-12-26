@@ -4,7 +4,7 @@ import type { DbExecutor } from "../db/pool";
 import { AppError } from "../lib/errors";
 import { parsePagination, sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
-import { createAuthMiddleware, requireRole } from "../middleware/auth";
+import { createAuthMiddleware, requireRole, requireScope } from "../middleware/auth";
 
 const createKnowledgeSchema = z.object({
   filename: z.string().trim().min(1),
@@ -37,6 +37,7 @@ export function createKnowledgeRouter(db: DbExecutor): Router {
   router.post(
     "/",
     requireRole("org_owner", "ai_builder", "platform_admin"),
+    requireScope("knowledge:write"),
     async (req, res, next) => {
       try {
         const body = validateBody(createKnowledgeSchema, req.body);
@@ -56,6 +57,7 @@ export function createKnowledgeRouter(db: DbExecutor): Router {
   router.post(
     "/:id/reindex",
     requireRole("org_owner", "ai_builder", "platform_admin"),
+    requireScope("knowledge:write"),
     async (req, res, next) => {
       try {
         const result = await db.query(

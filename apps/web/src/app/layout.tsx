@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AgentSphere",
-  description: "AgentSphere web application",
+  title: "AgentSphere | Enterprise AI Agent Orchestration",
+  description:
+    "Build, govern, and observe multi-tenant AI agents, prompts, workflows, and human-in-the-loop approvals.",
 };
 
 export default function RootLayout({
@@ -13,7 +15,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="antialiased bg-slate-50 text-slate-900">
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

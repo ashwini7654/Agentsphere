@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { ROLE_LABELS } from "@agentsphere/shared";
 import { useAuth } from "@/components/providers";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { SafeErrorBoundary } from "@/components/ui/states";
 
 const NAV_ITEMS = [
@@ -98,14 +99,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
           <Link
             href="/dashboard"
-            className="flex items-center gap-2.5 font-semibold text-slate-900"
+            className="flex items-center"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
-              <Bot className="h-5 w-5" aria-hidden="true" />
-            </div>
-            {!collapsed ? (
-              <span className="text-base tracking-tight">AgentSphere</span>
-            ) : null}
+            <BrandLogo
+              size={32}
+              showText={!collapsed}
+              textClassName="text-base tracking-tight"
+            />
           </Link>
 
           <button

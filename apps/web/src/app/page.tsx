@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import {
   ArrowRight,
   Bot,
@@ -56,11 +57,8 @@ export default function LandingPage() {
       {/* Top Navbar */}
       <header className="border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5 font-semibold">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <Bot className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <span className="text-lg tracking-tight">AgentSphere</span>
+          <Link href="/" className="flex items-center">
+            <BrandLogo size={36} />
           </Link>
 
           <nav className="flex items-center gap-3">
@@ -195,7 +193,7 @@ export default function LandingPage() {
               <div className="space-y-4 text-sm">
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
                   <p className="font-semibold text-indigo-950">
-                    1. Web Control Plane (`apps/web`)
+                    1. Web Control Plane
                   </p>
                   <p className="mt-1 text-xs text-indigo-800">
                     Tenant Switcher • Agent Builder • Workflow Studio •
@@ -204,7 +202,7 @@ export default function LandingPage() {
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <p className="font-semibold text-slate-900">
-                    2. Multi-Tenant API Gateway (`apps/api`)
+                    2. Multi-Tenant API Gateway
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
                     Auth &amp; RBAC • Tool Secret Vault • Quota Enforcement
@@ -212,7 +210,7 @@ export default function LandingPage() {
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
                   <p className="font-semibold text-emerald-950">
-                    3. AI Orchestration Engine (`apps/ai-engine`)
+                    3. AI Orchestration Engine
                   </p>
                   <p className="mt-1 text-xs text-emerald-800">
                     LLM Execution • Vector Retrieval • Trace &amp; Cost Telemetry

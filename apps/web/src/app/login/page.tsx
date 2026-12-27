@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Bot, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { loginSchema, type LoginFormValues } from "@/lib/schemas";
 import { useLoginMutation } from "@/hooks/use-api";
 import { ApiClientError } from "@/lib/api-client";
@@ -57,12 +58,9 @@ export default function LoginPage() {
       <div className="mx-auto w-full max-w-md">
         <Link
           href="/"
-          className="mx-auto flex w-fit items-center gap-2.5 font-semibold text-slate-900"
+          className="mx-auto flex w-fit items-center"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
-            <Bot className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <span className="text-lg tracking-tight">AgentSphere</span>
+          <BrandLogo size={38} />
         </Link>
 
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white p-8 shadow-xs">

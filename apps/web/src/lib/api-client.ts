@@ -268,6 +268,15 @@ export const apiClient = {
         token,
         tenantId,
       }),
+    getChunks: (
+      docId: string,
+      token?: string | null,
+      tenantId?: string | null
+    ) =>
+      request<Array<{ id: string; text: string }>>(
+        `/api/v1/knowledge/${docId}/chunks`,
+        { token, tenantId }
+      ),
   },
   tools: {
     list: async (token?: string | null, tenantId?: string | null) => {
@@ -450,5 +459,24 @@ export const apiClient = {
         estimatedSpendUsd: Number(r.estimated_spend_usd ?? 0),
       };
     },
+    selectPlan: (
+      targetPlan: "Starter" | "Growth" | "Enterprise",
+      token?: string | null,
+      tenantId?: string | null
+    ) =>
+      request<{
+        targetPlan: string;
+        planDetails: {
+          name: string;
+          monthly_token_quota: number;
+          monthly_execution_quota: number;
+          price_usd: number;
+        } | null;
+      }>("/api/v1/usage/billing/simulate", {
+        method: "POST",
+        body: JSON.stringify({ targetPlan }),
+        token,
+        tenantId,
+      }),
   },
 };

@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Eye, RefreshCw, UploadCloud, X } from "lucide-react";
 import type { KnowledgeDocument } from "@agentsphere/shared";
+import { useAuth } from "@/components/providers";
 import {
   useKnowledgeDocuments,
   useReindexKnowledge,
   useUploadKnowledge,
 } from "@/hooks/use-api";
+import { apiClient } from "@/lib/api-client";
 import {
   EmptyState,
   ErrorState,
@@ -16,6 +18,7 @@ import {
 } from "@/components/ui/states";
 
 export default function KnowledgePage() {
+  const { session, activeTenant } = useAuth();
   const knowledgeQuery = useKnowledgeDocuments();
   const uploadMutation = useUploadKnowledge();
   const reindexMutation = useReindexKnowledge();
@@ -24,6 +27,31 @@ export default function KnowledgePage() {
   const [queuedFiles, setQueuedFiles] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<KnowledgeDocument | null>(null);
+  const [previewChunks, setPreviewChunks] = useState<Array<{ id: string; text: string }>>([]);
+  const [chunksLoading, setChunksLoading] = useState(false);
+
+  useEffect(() => {
+    if (!previewDoc) {
+      setPreviewChunks([]);
+      return;
+    }
+    let cancelled = false;
+    setChunksLoading(true);
+    apiClient.knowledge
+      .getChunks(previewDoc.id, session?.token, activeTenant?.id)
+      .then((chunks) => {
+        if (!cancelled) setPreviewChunks(chunks);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewChunks([]);
+      })
+      .finally(() => {
+        if (!cancelled) setChunksLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewDoc, session?.token, activeTenant?.id]);
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -196,17 +224,26 @@ export default function KnowledgePage() {
             </button>
           </div>
           <div className="mt-4 flex-1 space-y-3 overflow-y-auto">
-            {previewDoc.sampleChunks.map((chunk, idx) => (
-              <div
-                key={idx}
-                className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700"
-              >
-                <span className="mb-1 block font-semibold text-slate-500">
-                  Chunk #{idx + 1}
-                </span>
-                {chunk}
-              </div>
-            ))}
+            {chunksLoading ? (
+              <LoadingSkeleton rows={3} />
+            ) : previewChunks.length === 0 ? (
+              <EmptyState
+                title="No chunks available"
+                description="Chunks will appear here once the document has been indexed by the AI pipeline."
+              />
+            ) : (
+              previewChunks.map((chunk, idx) => (
+                <div
+                  key={chunk.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700"
+                >
+                  <span className="mb-1 block font-semibold text-slate-500">
+                    Chunk #{idx + 1}
+                  </span>
+                  {chunk.text}
+                </div>
+              ))
+            )}
           </div>
         </div>
       ) : null}

@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { DbExecutor } from "../db/pool";
+import { streamAiEngineChat } from "../integrations/ai-engine-client";
 import { AppError } from "../lib/errors";
-import { promptGuardMiddleware } from "../lib/guardrails";
+import { promptGuardMiddleware, redactSensitiveData } from "../lib/guardrails";
 import { parsePagination, sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
 import { createAuthMiddleware, requireRole, requireScope } from "../middleware/auth";
@@ -32,6 +33,11 @@ const startExecutionSchema = z.object({
   maxCostUsd: z.number().positive().optional(),
   timeoutMs: z.number().int().min(50).max(120000).optional(),
   queryEmbedding: z.array(z.number()).optional(),
+  input: z.string().trim().min(1),
+});
+
+const streamExecutionSchema = z.object({
+  agentId: z.string().uuid(),
   input: z.string().trim().min(1),
 });
 
@@ -121,6 +127,65 @@ export function createExecutionsRouter(db: DbExecutor): Router {
         });
 
         sendSuccess(res, result, {}, 201);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  router.post(
+    "/stream",
+    requireRole("org_owner", "ai_builder", "workflow_operator", "platform_admin"),
+    requireScope("executions:run"),
+    promptGuardMiddleware(["input"]),
+    async (req, res, next) => {
+      try {
+        const body = validateBody(streamExecutionSchema, req.body);
+        const agentRes = await db.query<{
+          id: string;
+          name: string;
+          model: string;
+          system_prompt: string;
+          temperature: number;
+        }>(
+          `SELECT id, name, model, system_prompt, temperature
+           FROM agents
+           WHERE id = $1 AND tenant_id = $2`,
+          [body.agentId, req.auth!.tenantId]
+        );
+
+        if (agentRes.rows.length === 0) {
+          throw new AppError(404, "AGENT_NOT_FOUND", "Agent not found.");
+        }
+
+        const agent = agentRes.rows[0];
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.flushHeaders?.();
+
+        const safeInput = redactSensitiveData(body.input);
+        for await (const chunk of streamAiEngineChat({
+          tenantId: req.auth!.tenantId,
+          model: agent.model,
+          temperature: Number(agent.temperature ?? 0.3),
+          messages: [
+            { role: "system", content: agent.system_prompt },
+            { role: "user", content: safeInput },
+          ],
+        })) {
+          if (chunk.type === "delta" && chunk.content) {
+            res.write(
+              `data: ${JSON.stringify({ type: "delta", content: redactSensitiveData(chunk.content) })}\n\n`
+            );
+          } else if (chunk.type === "done") {
+            res.write(
+              `data: ${JSON.stringify({ type: "done", agentId: agent.id, provider: chunk.provider ?? "gateway" })}\n\n`
+            );
+          }
+        }
+
+        res.end();
       } catch (err) {
         next(err);
       }

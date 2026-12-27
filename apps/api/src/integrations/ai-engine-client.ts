@@ -90,6 +90,78 @@ export async function callAiEngineChat(params: {
   }
 }
 
+export async function* streamAiEngineChat(params: {
+  tenantId: string;
+  model: string;
+  messages: AiChatMessage[];
+  temperature?: number;
+  timeoutMs?: number;
+}): AsyncGenerator<{ type: "delta" | "done"; content?: string; provider?: string }> {
+  const timeoutMs = params.timeoutMs ?? 15_000;
+  try {
+    const resp = await fetch(`${AI_ENGINE_URL}/gateway/chat/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tenant_id: params.tenantId,
+        model: params.model,
+        messages: params.messages,
+        temperature: params.temperature ?? 0.3,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!resp.ok || !resp.body) {
+      throw new Error(`AI engine stream returned ${resp.status}`);
+    }
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload) continue;
+        try {
+          const parsed = JSON.parse(payload) as {
+            type?: string;
+            content?: string;
+            delta?: string;
+            provider?: string;
+          };
+          if (parsed.type === "done") {
+            yield { type: "done", provider: parsed.provider };
+            return;
+          }
+          const text = parsed.delta ?? parsed.content ?? "";
+          if (text) {
+            yield { type: "delta", content: text };
+          }
+        } catch {
+          // Ignore non-JSON SSE keepalives
+        }
+      }
+    }
+    yield { type: "done" };
+  } catch {
+    const lastUser =
+      [...params.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+    const fallback = `[fallback-stream:${params.model}] ${lastUser.slice(0, 120)}`;
+    for (const word of fallback.split(" ")) {
+      yield { type: "delta", content: `${word} ` };
+    }
+    yield { type: "done", provider: "api-fallback" };
+  }
+}
+
 export async function callAiEngineIngest(params: {
   tenantId: string;
   documentId: string;
@@ -118,6 +190,59 @@ export async function callAiEngineIngest(params: {
     };
   } catch {
     return { status: "processing", chunkCount: 0 };
+  }
+}
+
+export async function callAiEngineIngestFile(params: {
+  tenantId: string;
+  documentId: string;
+  filename: string;
+  buffer: Buffer;
+  mimeType?: string;
+}): Promise<AiIngestResult> {
+  try {
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(params.buffer)], {
+      type: params.mimeType || "application/octet-stream",
+    });
+    form.append("file", blob, params.filename);
+    form.append("tenant_id", params.tenantId);
+    form.append("document_id", params.documentId);
+
+    const resp = await fetch(`${AI_ENGINE_URL}/pipeline/ingest/upload`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!resp.ok) {
+      throw new Error(`Upload ingest failed with ${resp.status}`);
+    }
+    const data = (await resp.json()) as { status: string; chunk_count: number };
+    return {
+      status: data.status,
+      chunkCount: data.chunk_count,
+    };
+  } catch {
+    return { status: "processing", chunkCount: 0 };
+  }
+}
+
+export async function callAiEngineChunks(params: {
+  tenantId: string;
+  documentId: string;
+}): Promise<Array<{ id: string; text: string }>> {
+  try {
+    const resp = await fetch(
+      `${AI_ENGINE_URL}/pipeline/chunks/${encodeURIComponent(params.tenantId)}/${encodeURIComponent(params.documentId)}`,
+      { signal: AbortSignal.timeout(5_000) }
+    );
+    if (!resp.ok) {
+      return [];
+    }
+    const data = (await resp.json()) as Array<{ id: string; text: string }>;
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
   }
 }
 

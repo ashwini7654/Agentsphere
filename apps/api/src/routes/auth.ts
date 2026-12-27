@@ -8,6 +8,8 @@ import { sendSuccess } from "../lib/response";
 import { validateBody } from "../lib/validate";
 import {
   createAuthMiddleware,
+  hashToken,
+  REFRESH_TOKEN_TTL_MS,
   signAccessToken,
   signRefreshToken,
   verifyJwt,
@@ -28,6 +30,11 @@ const loginSchema = z.object({
 
 const refreshSchema = z.object({
   refreshToken: z.string().min(1),
+});
+
+const logoutSchema = z.object({
+  refreshToken: z.string().min(1).optional(),
+  all: z.boolean().optional(),
 });
 
 export function createAuthRouter(db: DbExecutor): Router {
@@ -102,6 +109,13 @@ export function createAuthRouter(db: DbExecutor): Router {
       const refreshToken = signRefreshToken(
         created.user.id,
         created.user.email
+      );
+      const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS).toISOString();
+
+      await db.query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)`,
+        [created.user.id, hashToken(refreshToken), expiresAt]
       );
 
       sendSuccess(
@@ -186,6 +200,13 @@ export function createAuthRouter(db: DbExecutor): Router {
       const primary = memberships.rows[0];
       const accessToken = signAccessToken(user.id, user.email);
       const refreshToken = signRefreshToken(user.id, user.email);
+      const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS).toISOString();
+
+      await db.query(
+        `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3)`,
+        [user.id, hashToken(refreshToken), expiresAt]
+      );
 
       sendSuccess(res, {
         accessToken,
@@ -217,8 +238,71 @@ export function createAuthRouter(db: DbExecutor): Router {
         throw new AppError(401, "UNAUTHORIZED", "Invalid refresh token.");
       }
 
+      const tokenHash = hashToken(body.refreshToken);
+      const stored = await db.query<{
+        id: string;
+        user_id: string;
+        expires_at: string;
+        revoked_at: string | null;
+      }>(
+        `SELECT id, user_id, expires_at, revoked_at
+         FROM refresh_tokens
+         WHERE token_hash = $1`,
+        [tokenHash]
+      );
+
+      if (stored.rows.length === 0) {
+        throw new AppError(
+          401,
+          "REFRESH_TOKEN_INVALID",
+          "Refresh token not recognized."
+        );
+      }
+
+      const record = stored.rows[0];
+      if (record.revoked_at) {
+        // Reuse detection: revoke all active refresh tokens for this user
+        await db.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = NOW()
+           WHERE user_id = $1 AND revoked_at IS NULL`,
+          [record.user_id]
+        );
+        throw new AppError(
+          401,
+          "REFRESH_TOKEN_REVOKED",
+          "Refresh token has been revoked."
+        );
+      }
+
+      if (new Date(record.expires_at).getTime() <= Date.now()) {
+        throw new AppError(
+          401,
+          "REFRESH_TOKEN_EXPIRED",
+          "Refresh token has expired."
+        );
+      }
+
       const accessToken = signAccessToken(payload.sub, payload.email);
-      sendSuccess(res, { accessToken });
+      const nextRefreshToken = signRefreshToken(payload.sub, payload.email);
+      const nextHash = hashToken(nextRefreshToken);
+      const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_MS).toISOString();
+
+      await db.withTransaction(async (tx) => {
+        await tx.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = NOW(), replaced_by_hash = $2
+           WHERE id = $1`,
+          [record.id, nextHash]
+        );
+        await tx.query(
+          `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+           VALUES ($1, $2, $3)`,
+          [record.user_id, nextHash, expiresAt]
+        );
+      });
+
+      sendSuccess(res, { accessToken, refreshToken: nextRefreshToken });
     } catch (err) {
       next(err);
     }
@@ -226,6 +310,24 @@ export function createAuthRouter(db: DbExecutor): Router {
 
   router.post("/logout", requireAuth, async (req, res, next) => {
     try {
+      const body = validateBody(logoutSchema, req.body ?? {});
+
+      if (body.refreshToken && !body.all) {
+        await db.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = NOW()
+           WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL`,
+          [hashToken(body.refreshToken), req.auth!.userId]
+        );
+      } else {
+        await db.query(
+          `UPDATE refresh_tokens
+           SET revoked_at = NOW()
+           WHERE user_id = $1 AND revoked_at IS NULL`,
+          [req.auth!.userId]
+        );
+      }
+
       await db.query(
         `INSERT INTO audit_logs (tenant_id, actor_user_id, action, resource_type, resource_id, request_id)
          VALUES ($1, $2, 'auth.logout', 'user', $3, $4)`,

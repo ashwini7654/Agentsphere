@@ -3,6 +3,8 @@ import express from "express";
 import { APP_NAME } from "@agentsphere/shared";
 import type { DbExecutor } from "./db/pool";
 import { AppError, errorHandler } from "./lib/errors";
+import { requestLoggerMiddleware } from "./lib/logger";
+import { createNoopQueueManager, type QueueManager } from "./lib/queue";
 import { sendSuccess } from "./lib/response";
 import {
   metricsMiddleware,
@@ -22,7 +24,12 @@ import { createToolsRouter } from "./routes/tools";
 import { createUsageRouter } from "./routes/usage";
 import { createWorkflowsRouter } from "./routes/workflows";
 
-export function createApp(db: DbExecutor) {
+export interface AppOptions {
+  queueManager?: QueueManager;
+}
+
+export function createApp(db: DbExecutor, options: AppOptions = {}) {
+  const queueManager = options.queueManager ?? createNoopQueueManager();
   const app = express();
 
   app.use(
@@ -33,6 +40,7 @@ export function createApp(db: DbExecutor) {
   );
   app.use(express.json({ limit: "2mb" }));
   app.use(requestIdMiddleware);
+  app.use(requestLoggerMiddleware);
   app.use(metricsMiddleware);
 
   app.get("/health", (_req, res) => {
@@ -44,17 +52,28 @@ export function createApp(db: DbExecutor) {
 
   app.get("/ready", async (_req, res, next) => {
     try {
-      const ok = await db.healthCheck();
-      if (!ok) {
+      const [dbOk, redisOk] = await Promise.all([
+        db.healthCheck(),
+        queueManager.healthCheck(),
+      ]);
+      if (!dbOk) {
         throw new AppError(
           503,
           "DATABASE_UNAVAILABLE",
           "Database connection check failed."
         );
       }
+      if (!redisOk) {
+        throw new AppError(
+          503,
+          "REDIS_UNAVAILABLE",
+          "Redis connection check failed."
+        );
+      }
       sendSuccess(res, {
         service: `${APP_NAME}-api`,
         database: "ready",
+        redis: queueManager.enabled ? "ready" : "disabled",
       });
     } catch (err) {
       next(err);
@@ -74,7 +93,7 @@ export function createApp(db: DbExecutor) {
   v1.use("/agents", createAgentsRouter(db));
   v1.use("/prompts", createPromptsRouter(db));
   v1.use("/tools", createToolsRouter(db));
-  v1.use("/knowledge", createKnowledgeRouter(db));
+  v1.use("/knowledge", createKnowledgeRouter(db, queueManager));
   v1.use("/workflows", createWorkflowsRouter(db));
   v1.use("/executions", createExecutionsRouter(db));
   v1.use("/approvals", createApprovalsRouter(db));

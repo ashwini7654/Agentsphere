@@ -200,3 +200,32 @@ async def test_gateway_retry_and_fallback_on_timeout_or_5xx():
     assert resp.attempts == 3
     assert resp.usage.total_tokens > 0
     assert resp.usage.cost_usd > 0
+
+
+@pytest.mark.anyio
+async def test_multipart_file_upload_and_validation():
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        upload = await client.post(
+            "/pipeline/ingest/upload",
+            data={
+                "tenant_id": "tenant-upload",
+                "document_id": "doc-md-1",
+                "chunk_size": "200",
+                "chunk_overlap": "50",
+            },
+            files={"file": ("runbook.md", b"# Incident Runbook\nCheck health endpoints first.", "text/markdown")},
+        )
+        assert upload.status_code == 200
+        body = upload.json()
+        assert body["status"] == "indexed"
+        assert body["chunk_count"] >= 1
+        assert body["source"] == "runbook.md"
+
+        bad = await client.post(
+            "/pipeline/ingest/upload",
+            data={"tenant_id": "tenant-upload", "document_id": "doc-bad"},
+            files={"file": ("malware.exe", b"MZ...", "application/octet-stream")},
+        )
+        assert bad.status_code == 415

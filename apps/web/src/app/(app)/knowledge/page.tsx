@@ -3,7 +3,11 @@
 import React, { useState } from "react";
 import { Eye, RefreshCw, UploadCloud, X } from "lucide-react";
 import type { KnowledgeDocument } from "@agentsphere/shared";
-import { useKnowledgeDocuments, useReindexKnowledge } from "@/hooks/use-api";
+import {
+  useKnowledgeDocuments,
+  useReindexKnowledge,
+  useUploadKnowledge,
+} from "@/hooks/use-api";
 import {
   EmptyState,
   ErrorState,
@@ -13,16 +17,29 @@ import {
 
 export default function KnowledgePage() {
   const knowledgeQuery = useKnowledgeDocuments();
+  const uploadMutation = useUploadKnowledge();
   const reindexMutation = useReindexKnowledge();
 
   const [dragActive, setDragActive] = useState(false);
   const [queuedFiles, setQueuedFiles] = useState<string[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<KnowledgeDocument | null>(null);
 
-  const handleFiles = (files: FileList | null) => {
-    if (!files) return;
-    const names = Array.from(files).map((f) => f.name);
-    setQueuedFiles((prev) => [...prev, ...names]);
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadError(null);
+    const list = Array.from(files);
+    setQueuedFiles(list.map((f) => f.name));
+    try {
+      for (const file of list) {
+        await uploadMutation.mutateAsync(file);
+      }
+      setQueuedFiles([]);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Failed to upload file."
+      );
+    }
   };
 
   return (
@@ -47,7 +64,7 @@ export default function KnowledgePage() {
         onDrop={(e) => {
           e.preventDefault();
           setDragActive(false);
-          handleFiles(e.dataTransfer.files);
+          void handleFiles(e.dataTransfer.files);
         }}
         className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${
           dragActive
@@ -57,23 +74,29 @@ export default function KnowledgePage() {
       >
         <UploadCloud className="h-8 w-8 text-indigo-600" aria-hidden="true" />
         <p className="mt-3 text-sm font-semibold text-slate-900">
-          Drag and drop PDF, Markdown, or TXT files
+          Drag and drop PDF, DOCX, Markdown, CSV, or TXT files
         </p>
         <p className="mt-1 text-xs text-slate-500">
           Documents are chunked and embedded per tenant namespace.
         </p>
         <label className="mt-4 cursor-pointer rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700">
-          Select Files
+          {uploadMutation.isPending ? "Uploading..." : "Select Files"}
           <input
             type="file"
             multiple
+            accept=".txt,.md,.pdf,.docx,.csv"
             className="sr-only"
-            onChange={(e) => handleFiles(e.target.files)}
+            onChange={(e) => void handleFiles(e.target.files)}
           />
         </label>
         {queuedFiles.length > 0 ? (
-          <p className="mt-3 text-xs text-emerald-700">
-            Queued for upload: {queuedFiles.join(", ")}
+          <p className="mt-3 text-xs text-indigo-700">
+            Uploading: {queuedFiles.join(", ")}
+          </p>
+        ) : null}
+        {uploadError ? (
+          <p role="alert" className="mt-2 text-xs font-medium text-rose-600">
+            {uploadError}
           </p>
         ) : null}
       </div>

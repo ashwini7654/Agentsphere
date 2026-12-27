@@ -1,0 +1,160 @@
+name: AgentSphere CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  web-and-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build --workspace=packages/shared
+      - run: npm run typecheck --workspace=apps/web
+      - run: npm run build --workspace=apps/web
+      - run: npm run typecheck --workspace=apps/api
+      - run: npm run test --workspace=apps/api
+      - run: npm run build --workspace=apps/api
+      - run: npm run test:reliability
+
+  ai-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r apps/ai-engine/requirements.txt pytest
+      - working-directory: apps/ai-engine
+        run: |
+          python -m pytest -v
+          python -m scripts.benchmark_pipeline
+
+  governance-and-evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node evals/run_evals.mjs
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for accidental committed secrets
+        run: |
+          if grep -rnE "AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|sk-proj-[A-Za-z0-9_-]{20,}" apps packages infra governance docs; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agentsphere
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d agentsphere"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agentsphere
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-integration-jwt-secret-key-at-least-32-bytes
+      ENCRYPTION_MASTER_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build --workspace=packages/shared
+      - run: npm run db:migrate --workspace=apps/api
+      - run: npm run db:seed --workspace=apps/api
+      - run: npm run test:integration
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: [web-and-api, ai-engine, governance-and-evals, secret-scan]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Docker Compose config
+        run: docker compose -f infra/docker-compose.yml config -q
+      - name: Build service images
+        run: |
+          docker build -f infra/docker/web.Dockerfile -t agentsphere-web:ci .
+          docker build -f infra/docker/api.Dockerfile -t agentsphere-api:ci .
+          docker build -f infra/docker/ai-engine.Dockerfile -t agentsphere-ai-engine:ci .
+
+  cd-deploy:
+    runs-on: ubuntu-latest
+    needs: [web-and-api, ai-engine, governance-and-evals, secret-scan, postgres-integration, docker-build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Sync application to EC2
+        run: |
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude 'node_modules' \
+            --exclude '.next' \
+            --exclude 'dist' \
+            --exclude '__pycache__' \
+            --exclude '.env' \
+            --exclude 'apps/api/.env' \
+            --exclude '09-agentsphere.docx' \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            ./ "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/srv/apps/agentsphere/"
+
+      - name: Rebuild containers and verify health
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" '
+            set -e
+            cd /srv/apps/agentsphere
+            cp infra/caddy/agentsphere.caddy /srv/proxy/sites/agentsphere.caddy
+            docker exec shared-caddy caddy reload --config /etc/caddy/Caddyfile
+            docker compose -p agentsphere -f infra/docker-compose.prod.yml --env-file .env up -d --build
+          '
+          for i in $(seq 1 12); do
+            if curl -fsS https://agentsphere.gatego.in/ready; then
+              echo "Deployment healthy!"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Deployment readiness check failed!"
+          exit 1

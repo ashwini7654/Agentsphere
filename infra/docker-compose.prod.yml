@@ -1,0 +1,105 @@
+name: agentsphere
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: agentsphere-redis
+    restart: unless-stopped
+    volumes:
+      - agentsphere_redisdata:/data
+    networks:
+      - agentsphere_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 192m
+    cpus: 0.25
+
+  ai-engine:
+    build:
+      context: ..
+      dockerfile: infra/docker/ai-engine.Dockerfile
+    container_name: agentsphere-ai-engine
+    restart: unless-stopped
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    networks:
+      - agentsphere_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    cpus: 0.5
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    container_name: agentsphere-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_PORT: 4000
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: redis://agentsphere-redis:6379
+      AI_ENGINE_URL: http://agentsphere-ai-engine:8000
+      JWT_SECRET: ${JWT_SECRET}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY}
+      TOOL_WEBHOOK_SECRET: ${TOOL_WEBHOOK_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://agentsphere.gatego.in}
+    networks:
+      - agentsphere_net
+      - proxy_net
+    depends_on:
+      redis:
+        condition: service_healthy
+      ai-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 384m
+    cpus: 0.5
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://agentsphere.gatego.in}
+        NEXT_PUBLIC_AI_ENGINE_URL: ${NEXT_PUBLIC_AI_ENGINE_URL:-https://agentsphere.gatego.in}
+    container_name: agentsphere-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://agentsphere.gatego.in}
+      NEXT_PUBLIC_AI_ENGINE_URL: ${NEXT_PUBLIC_AI_ENGINE_URL:-https://agentsphere.gatego.in}
+    networks:
+      - agentsphere_net
+      - proxy_net
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 384m
+    cpus: 0.5
+
+networks:
+  agentsphere_net:
+    driver: bridge
+  proxy_net:
+    external: true
+
+volumes:
+  agentsphere_redisdata:

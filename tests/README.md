@@ -1,6 +1,7 @@
 # Tests
 
-Placeholder directory for cross-service integration and reliability test suites:
+Cross-service integration, safety/reliability, and end-to-end test suites:
 
-- `integration/`: End-to-end and cross-service integration tests
-- `reliability/`: Load, resilience, and fault-tolerance tests
+- `integration/`: Live PostgreSQL + `pgvector` and Redis integration tests (`npm run test:integration` with `DATABASE_URL` and `REDIS_URL`)
+- `reliability/`: Safety, fault-tolerance, quota, and reliability tests (`npm run test:reliability`)
+- `e2e/`: Playwright end-to-end user journey tests (`npm run test:e2e`)

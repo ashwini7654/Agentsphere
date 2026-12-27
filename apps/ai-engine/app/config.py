@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True)
 class Settings:
     allowed_extensions: frozenset[str] = field(
-        default_factory=lambda: frozenset({".txt", ".md", ".pdf", ".csv"})
+        default_factory=lambda: frozenset({".txt", ".md", ".pdf", ".docx", ".csv"})
     )
     max_file_size_bytes: int = int(os.getenv("MAX_FILE_SIZE_BYTES", str(10 * 1024 * 1024)))
     default_chunk_size: int = int(os.getenv("DEFAULT_CHUNK_SIZE", "500"))

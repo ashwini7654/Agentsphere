@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import type { UserRole } from "@agentsphere/shared";
@@ -9,6 +10,13 @@ export interface TokenPayload {
   sub: string;
   email: string;
   type: "access" | "refresh";
+  jti?: string;
+}
+
+export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
 export interface AuthContext {
@@ -31,15 +39,19 @@ declare global {
 const JWT_SECRET = process.env.JWT_SECRET || "dev-only-change-in-production";
 
 export function signAccessToken(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email, type: "access" } satisfies TokenPayload, JWT_SECRET, {
-    expiresIn: "15m",
-  });
+  return jwt.sign(
+    { sub: userId, email, type: "access", jti: crypto.randomUUID() } satisfies TokenPayload,
+    JWT_SECRET,
+    { expiresIn: "15m" }
+  );
 }
 
 export function signRefreshToken(userId: string, email: string): string {
-  return jwt.sign({ sub: userId, email, type: "refresh" } satisfies TokenPayload, JWT_SECRET, {
-    expiresIn: "7d",
-  });
+  return jwt.sign(
+    { sub: userId, email, type: "refresh", jti: crypto.randomUUID() } satisfies TokenPayload,
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
 }
 
 export function verifyJwt(token: string): TokenPayload {

@@ -116,6 +116,18 @@ export function useKnowledgeDocuments() {
   });
 }
 
+export function useUploadKnowledge() {
+  const { session, activeTenant } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) =>
+      apiClient.knowledge.upload(file, session?.token, activeTenant?.id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["knowledge"] });
+    },
+  });
+}
+
 export function useReindexKnowledge() {
   const { session, activeTenant } = useAuth();
   const queryClient = useQueryClient();

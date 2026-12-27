@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from app.pipeline.models import (
     DocumentChunk,
@@ -15,6 +15,25 @@ router = APIRouter(prefix="/pipeline", tags=["pipeline"])
 @router.post("/ingest", response_model=IngestionResponse)
 async def ingest_document(req: IngestionRequest) -> IngestionResponse:
     return await pipeline_service.ingest(req)
+
+
+@router.post("/ingest/upload", response_model=IngestionResponse)
+async def ingest_uploaded_file(
+    file: UploadFile = File(...),
+    tenant_id: str = Form(...),
+    document_id: str = Form(...),
+    chunk_size: int = Form(500),
+    chunk_overlap: int = Form(100),
+) -> IngestionResponse:
+    content_bytes = await file.read()
+    return await pipeline_service.ingest_bytes(
+        tenant_id=tenant_id,
+        document_id=document_id,
+        filename=file.filename or "upload.txt",
+        content_bytes=content_bytes,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+    )
 
 
 @router.post("/reindex", response_model=IngestionResponse)

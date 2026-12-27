@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { Activity, Clock, Coins, XCircle } from "lucide-react";
+import { Activity, Clock, Coins, Play, XCircle } from "lucide-react";
 import type { ExecutionTrace } from "@agentsphere/shared";
-import { useCancelExecution, useExecutions } from "@/hooks/use-api";
+import { useAuth } from "@/components/providers";
+import { useAgents, useCancelExecution, useExecutions } from "@/hooks/use-api";
+import { apiClient } from "@/lib/api-client";
 import {
   EmptyState,
   ErrorState,
@@ -12,12 +14,43 @@ import {
 } from "@/components/ui/states";
 
 export default function ExecutionsPage() {
+  const { session, activeTenant } = useAuth();
+  const agentsQuery = useAgents();
   const executionsQuery = useExecutions();
   const cancelMutation = useCancelExecution();
   const [selected, setSelected] = useState<ExecutionTrace | null>(null);
+  const [streamAgentId, setStreamAgentId] = useState("");
+  const [streamInput, setStreamInput] = useState("");
+  const [streamOutput, setStreamOutput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
 
+  const agents = agentsQuery.data ?? [];
+  const effectiveAgentId = streamAgentId || agents[0]?.id || "";
   const traces = executionsQuery.data ?? [];
   const activeTrace = selected ?? traces[0] ?? null;
+
+  const handleStreamRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!effectiveAgentId || !streamInput.trim()) return;
+    setStreamError(null);
+    setStreamOutput("");
+    setIsStreaming(true);
+    try {
+      await apiClient.executions.stream(
+        { agentId: effectiveAgentId, input: streamInput.trim() },
+        (delta) => setStreamOutput((prev) => prev + delta),
+        session?.token,
+        activeTenant?.id
+      );
+    } catch (err) {
+      setStreamError(
+        err instanceof Error ? err.message : "Failed to stream execution."
+      );
+    } finally {
+      setIsStreaming(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -30,6 +63,59 @@ export default function ExecutionsPage() {
           and cost.
         </p>
       </div>
+
+      {/* Live SSE Stream Runner */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="text-sm font-semibold text-slate-900">
+          Live Agent Stream
+        </h2>
+        <form
+          onSubmit={(e) => void handleStreamRun(e)}
+          className="mt-3 flex flex-col gap-3 sm:flex-row"
+        >
+          <select
+            aria-label="Select agent for streaming"
+            value={effectiveAgentId}
+            onChange={(e) => setStreamAgentId(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 sm:w-56"
+          >
+            {agents.length === 0 ? (
+              <option value="">No agents available</option>
+            ) : (
+              agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))
+            )}
+          </select>
+          <input
+            type="text"
+            value={streamInput}
+            onChange={(e) => setStreamInput(e.target.value)}
+            placeholder="Enter a prompt to stream live..."
+            className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <button
+            type="submit"
+            disabled={isStreaming || !effectiveAgentId || !streamInput.trim()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <Play className="h-4 w-4" />
+            {isStreaming ? "Streaming..." : "Stream Run"}
+          </button>
+        </form>
+        {streamError ? (
+          <p role="alert" className="mt-2 text-xs text-rose-600">
+            {streamError}
+          </p>
+        ) : null}
+        {streamOutput ? (
+          <pre className="mt-3 whitespace-pre-wrap rounded-xl bg-slate-950 p-3 text-xs text-emerald-300">
+            {streamOutput}
+          </pre>
+        ) : null}
+      </section>
 
       {executionsQuery.isLoading ? (
         <LoadingSkeleton rows={3} />

@@ -44,8 +44,9 @@ async function request<T>(
 ): Promise<T> {
   const { token, tenantId, headers, ...init } = options;
 
+  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
   const mergedHeaders: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(headers as Record<string, string> | undefined),
   };
 
@@ -235,6 +236,32 @@ export const apiClient = {
           : [],
       }));
     },
+    upload: async (
+      file: File,
+      token?: string | null,
+      tenantId?: string | null
+    ): Promise<KnowledgeDocument> => {
+      const form = new FormData();
+      form.append("file", file);
+      const r = await request<Record<string, unknown>>(
+        "/api/v1/knowledge/upload",
+        {
+          method: "POST",
+          body: form,
+          token,
+          tenantId,
+        }
+      );
+      return {
+        id: String(r.id),
+        filename: String(r.filename),
+        sizeBytes: Number(r.size_bytes ?? r.sizeBytes ?? file.size),
+        status: (r.status as KnowledgeDocument["status"]) ?? "processing",
+        chunkCount: Number(r.chunk_count ?? r.chunkCount ?? 0),
+        updatedAt: String(r.updated_at ?? r.updatedAt ?? ""),
+        sampleChunks: [],
+      };
+    },
     reindex: (docId: string, token?: string | null, tenantId?: string | null) =>
       request<KnowledgeDocument>(`/api/v1/knowledge/${docId}/reindex`, {
         method: "POST",
@@ -315,6 +342,56 @@ export const apiClient = {
           tenantId,
         }
       ),
+    stream: async (
+      payload: { agentId: string; input: string },
+      onDelta: (chunk: string) => void,
+      token?: string | null,
+      tenantId?: string | null
+    ): Promise<void> => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (tenantId) headers["x-tenant-id"] = tenantId;
+
+      const resp = await fetch(`${API_BASE_URL}/api/v1/executions/stream`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok || !resp.body) {
+        throw new ApiClientError(
+          `Stream failed with status ${resp.status}.`,
+          resp.status
+        );
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          try {
+            const parsed = JSON.parse(trimmed.slice(5).trim()) as {
+              type?: string;
+              content?: string;
+            };
+            if (parsed.type === "delta" && parsed.content) {
+              onDelta(parsed.content);
+            }
+          } catch {
+            // Ignore malformed keepalive chunks
+          }
+        }
+      }
+    },
   },
   approvals: {
     list: async (token?: string | null, tenantId?: string | null) => {

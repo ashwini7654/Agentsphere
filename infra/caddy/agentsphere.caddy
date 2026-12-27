@@ -1,0 +1,22 @@
+agentsphere.gatego.in {
+  encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
+
+  @api_routes {
+    path /api/* /health /ready /metrics
+  }
+
+  handle @api_routes {
+    reverse_proxy agentsphere-api:4000
+  }
+
+  handle {
+    reverse_proxy agentsphere-web:3000
+  }
+}

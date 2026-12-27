@@ -4,11 +4,17 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/
 COPY apps/web/package.json ./apps/web/
+COPY apps/api/package.json ./apps/api/
 
 RUN npm ci --workspace=apps/web --workspace=packages/shared
 
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
+
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000
+ARG NEXT_PUBLIC_AI_ENGINE_URL=http://localhost:8000
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ENV NEXT_PUBLIC_AI_ENGINE_URL=${NEXT_PUBLIC_AI_ENGINE_URL}
 
 RUN npm run build --workspace=packages/shared && npm run build --workspace=apps/web
 

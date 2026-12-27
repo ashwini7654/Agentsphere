@@ -1,3 +1,4 @@
+import io
 import os
 import re
 from fastapi import HTTPException, status
@@ -45,7 +46,18 @@ def validate_file(filename: str, content_bytes: bytes) -> str:
 def extract_text(safe_filename: str, content_bytes: bytes) -> str:
     _, ext = os.path.splitext(safe_filename.lower())
     if ext == ".pdf":
-        # Extract printable ASCII/UTF-8 text runs for lightweight PDFs or plain-text test payloads
+        # Try structured PDF extraction first; fall back to printable text for lightweight test PDFs
+        try:
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(content_bytes))
+            pages = [page.extract_text() or "" for page in reader.pages]
+            extracted = "\n".join(p.strip() for p in pages if p.strip()).strip()
+            if extracted:
+                return extracted
+        except Exception:
+            pass
+
         decoded = content_bytes.decode("utf-8", errors="ignore")
         cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", decoded).strip()
         if not cleaned:
@@ -54,6 +66,27 @@ def extract_text(safe_filename: str, content_bytes: bytes) -> str:
                 detail="Unable to extract text from PDF document.",
             )
         return cleaned
+
+    if ext == ".docx":
+        try:
+            import docx
+
+            document = docx.Document(io.BytesIO(content_bytes))
+            paragraphs = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+            extracted = "\n".join(paragraphs).strip()
+            if not extracted:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unable to extract text from DOCX document.",
+                )
+            return extracted
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or unreadable DOCX document.",
+            ) from exc
 
     return content_bytes.decode("utf-8", errors="replace")
 
